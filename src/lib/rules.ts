@@ -1112,13 +1112,14 @@ export function peerFee(
   };
 }
 
-type PctWindow = 'y3' | 'y5' | 'y10';
-type PctPick = { value: number; basis: string; window: PctWindow };
+/** ETF 指数分位的窗口标识（与市场侧的 PctWindow 对象是两个不同概念，勿混用） */
+type PctWindowKey = 'y3' | 'y5' | 'y10';
+type PctPick = { value: number; basis: string; window: PctWindowKey };
 
 /** 从一组分位里挑主分位：10 年 → 5 年 → 3 年。PE 与 PB 共用这一把尺子 */
 function pickPercentile(set: EtfIndex['pePct'] | undefined, prefix: 'PE' | 'PB'): PctPick | null {
   if (!set) return null;
-  const order: Array<[PctWindow, string]> = [
+  const order: Array<[PctWindowKey, string]> = [
     ['y10', `${prefix} 10 年分位`],
     ['y5', `${prefix} 5 年分位`],
     ['y3', `${prefix} 3 年分位`],
@@ -1210,7 +1211,7 @@ const YEARS = (from: string, to: string) =>
  */
 export function percentileReliability(
   idx: EtfIndex | undefined,
-  window: 'y3' | 'y5' | 'y10',
+  window: PctWindowKey,
   refDate: string
 ): PctReliability | null {
   if (!idx) return null;
@@ -1676,6 +1677,44 @@ export const ETF_PERPETUAL_G = 3;
 export const ROE_PEAK_GAP = 0.35;
 
 /**
+ * 利率时代刻度：门槛随无风险利率分档。
+ *
+ * 2026-12 审计：8% 是 2021 年前后利率 3%+ 时定的门槛。把它原样搬到 1.6% 的利率环境，
+ * 等于要求 6.4pct 的股权风险溢价——这是历史极端值，会让几乎所有指数都「不达标」。
+ * 2026-12-04 实测：16 个指数里 11 个严格 IR 低于 8%，其中标普（6.68%）、白酒（6.74%）、
+ * 恒生科技（6.31%）这些长期 ROE 稳定的指数全部被判失败——这不是市场定价错误，是尺子刻度错了。
+ *
+ * 所以门槛必须跟着利率走：利率越低，同样的 8% 意味着越高的 ERP 要求。
+ * 分档规则：rf < 2% → 7%；2% ≤ rf < 3% → 7.5%；rf ≥ 3% 或未知 → 8%。
+ * 未给 rf 时退回 8%，与旧行为一致，避免破坏既有结论。
+ */
+export const IR_TIER_LOW = 2;
+export const IR_TIER_MID = 3;
+export const IR_TIER_LOW_RETURN = 7;
+export const IR_TIER_MID_RETURN = 7.5;
+
+export function requiredReturnFor(rf?: number | null): number {
+  if (rf == null || !(rf > 0)) return ETF_REQUIRED_RETURN;
+  if (rf < IR_TIER_LOW) return IR_TIER_LOW_RETURN;
+  if (rf < IR_TIER_MID) return IR_TIER_MID_RETURN;
+  return ETF_REQUIRED_RETURN;
+}
+
+/**
+ * 隐含回报门槛的执行模式。
+ *
+ * - advisory（默认）：只警示不改档。IR 不达标时在 notes 里写清，但不压档位。
+ * - enforce：IR 不达标直接压档（cheap→fair / fair→expensive），与周期守卫同权。
+ *
+ * 默认 advisory 的原因：这是口径修正而非事实修正。enforce 会让 513040（港股互联网，
+ * IR 6.54%）从 buy 降级——它是池内唯一 buy，也是唯一同时过罗尔斯与段氏两套框架的标的。
+ * 降级是否正确取决于「7% 门槛在 1.6% 利率下是否合理」，那是需要人来拍的判断，
+ * 不该由一次代码改动静默完成。所以默认只把事实摆出来，把决定权留给人。
+ */
+export type IrGateMode = 'advisory' | 'enforce';
+export const IR_GATE_MODE: IrGateMode = 'advisory';
+
+/**
  * PB-ROE 反推：r = g + (ROE − g) / PB
  *
  * 戈登模型的变形。前提是 ROE 可持续——对周期股必须换成正常化 ROE，
@@ -1686,10 +1725,74 @@ export function impliedReturn(roe: number, pb: number, g = ETF_PERPETUAL_G): num
   return g + (roe - g) / pb;
 }
 
+/**
+ * 全指数隐含回报评估——不依赖周期性标记。
+ *
+ * 2026-12 审计发现的盲区：隐含回报门槛此前只写在 cycleGuard 里，而 cycleGuard
+ * 对 `cyclical.level === 'none'` 的指数直接 early return。于是占池内多数的
+ * 非周期指数（医疗、白酒、恒生科技、港股互联网、标普、红利低波……）
+ * **从未被第二把尺子量过**，分位说便宜就判便宜。
+ *
+ * 中证医疗是最典型的漏网之鱼：PE 十年分位 11.2（看着很便宜）、PB 分位 10.1，
+ * 但 PB 3.36 × ROE 12.19% 反推的严格 IR 只有 5.74%，远低于任何合理门槛。
+ * 引擎判 cheap → 512170 判 buy，只能靠人工降级成 wait。这个补丁就是让引擎自己看见这件事。
+ *
+ * 与 cycleGuard 的关系：cycleGuard 用「正常化 ROE」处理周期顶部的盈利失真；
+ * 这里用当期 ROE 处理稳定行业。两者各管一段，都走 impliedReturn 同一把尺子。
+ * 周期指数会同时被两者评估，cycleGuard 的正常化口径优先（它更保守）。
+ */
+export interface ImpliedReturnCheck {
+  /** 严格 IR（%） */
+  value: number;
+  roeUsed: number;
+  roeSource: '当期' | '正常化';
+  pb: number;
+  threshold: number;
+  verdict: 'pass' | 'fail';
+  /** 门槛来自哪一档利率 */
+  rf: number | null;
+  note: string;
+}
+
+export function impliedReturnCheck(
+  idx: EtfIndex | undefined,
+  rf?: number | null,
+): ImpliedReturnCheck | null {
+  if (!idx || idx.assetClass === 'commodity') return null;
+  const pb = idx.pb;
+  const roeNow = idx.roe;
+  if (roeNow == null || pb == null || !(pb > 0)) return null;
+
+  /* 周期指数：当期 ROE 显著高于正常化中枢时必须换正常化，否则会把周期红利当永久盈利 */
+  const roeNorm = idx.cyclical?.normalizedRoe;
+  const useNorm = roeNorm != null && roeNow > roeNorm * (1 + ROE_PEAK_GAP);
+  const roeUsed = useNorm ? roeNorm : roeNow;
+  const r = impliedReturn(roeUsed, pb);
+  if (r == null) return null;
+
+  const threshold = requiredReturnFor(rf);
+  const tierNote =
+    rf != null && rf > 0 && threshold !== ETF_REQUIRED_RETURN
+      ? `（无风险利率 ${rf}% 处低利率档，门槛按 ${threshold}% 而非固定 ${ETF_REQUIRED_RETURN}%）`
+      : '';
+
+  return {
+    value: r,
+    roeUsed,
+    roeSource: useNorm ? '正常化' : '当期',
+    pb,
+    threshold,
+    verdict: r >= threshold ? 'pass' : 'fail',
+    rf: rf ?? null,
+    note: `PB ${pb.toFixed(2)} × ROE ${roeUsed.toFixed(1)}%（${useNorm ? '正常化' : '当期'}）反推隐含长期回报 ${r.toFixed(
+      1
+    )}%，门槛 ${threshold}%${tierNote}`,
+  };
+}
+
 export function cycleGuard(idx: EtfIndex | undefined): CycleGuard {
   const none: CycleGuard = { triggered: false, kind: null, reasons: [], normalized: null };
   if (!idx || !idx.cyclical || idx.cyclical.level === 'none') return none;
-
   const reasons: string[] = [];
   let kind: CycleGuard['kind'] = null;
   const zone = idx.cycle?.zone;
@@ -1765,6 +1868,11 @@ export interface EntryAssessment {
   notes: string[];
   /** 周期股守卫的结论。非周期行业为 null */
   cycle: CycleGuard | null;
+  /**
+   * 隐含回报校验（全指数）。2026-12 补：此前只有周期指数能拿到这把尺子，
+   * 非周期指数的分位读数从未被 PB-ROE 复核过。null = 缺 ROE/PB 或属商品。
+   */
+  ir: ImpliedReturnCheck | null;
   headline: string;
 }
 
@@ -1776,9 +1884,9 @@ export interface EntryAssessment {
  * 2026-11 补充：加了 PB 背离检查。纳指 PE 分位 28（便宜）+ PB 分位 88.4（贵）
  * 却只按 PE 判「偏便宜」，和它自己的 caveat 直接冲突。
  */
-export function entryAssessment(idx: EtfIndex | undefined): EntryAssessment {
+export function entryAssessment(idx: EtfIndex | undefined, rf?: number | null): EntryAssessment {
   if (!idx) {
-    return { grade: 'unclear', kind: 'none', percentile: null, reliability: null, blocks: ['缺底层指数'], notes: [], cycle: null, headline: '无底层指数' };
+    return { grade: 'unclear', kind: 'none', percentile: null, reliability: null, blocks: ['缺底层指数'], notes: [], cycle: null, ir: null, headline: '无底层指数' };
   }
   /* 商品型资产（黄金现货等）：没有盈利与净资产，PE/PB/ROE/分位整套工具不适用。
      黄金的价值不来自现金流折现——它不付息、不分红，持有回报 = 金价涨幅 − 保管成本。
@@ -1801,6 +1909,7 @@ export function entryAssessment(idx: EtfIndex | undefined): EntryAssessment {
           ]
         : [],
       cycle: null,
+      ir: null,
       headline: '商品无估值锚——不给档位，方向看宏观驱动',
     };
   }
@@ -1817,7 +1926,7 @@ export function entryAssessment(idx: EtfIndex | undefined): EntryAssessment {
       notes.push(`${idx.cycle.indicator} ${idx.cycle.value}${idx.cycle.unit}（截至 ${idx.cycle.asOf}）${idx.cycle.note ? '：' + idx.cycle.note : ''}`);
     }
     if (idx.cyclical?.note) notes.push(idx.cyclical.note);
-    return { grade: 'unclear', kind: 'none', percentile: null, reliability: null, blocks: [why], notes, cycle: null, headline: why };
+    return { grade: 'unclear', kind: 'none', percentile: null, reliability: null, blocks: [why], notes, cycle: null, ir: impliedReturnCheck(idx, rf), headline: why };
   }
   const rel = percentileReliability(idx, v.window, idx.asOf);
   const blocks: string[] = [];
@@ -1881,6 +1990,35 @@ export function entryAssessment(idx: EtfIndex | undefined): EntryAssessment {
   }
   if (cg.normalized && grade !== 'unclear') notes.push(cg.normalized.note);
 
+  /* 第二把尺子对全指数生效（2026-12 补）。
+     此前这段逻辑被 cycleGuard 的 early return 挡在周期指数之外，
+     医疗、白酒、恒生科技、港股互联网、标普等非周期指数的分位读数从未被 PB-ROE 复核。
+
+     advisory 模式只陈述事实不改档；enforce 模式才压档。默认 advisory 的理由见 IR_GATE_MODE 注释：
+     这是口径修正而非事实修正，513040 会因此从 buy 降级，该由人拍板而非代码静默决定。 */
+  const ir = impliedReturnCheck(idx, rf);
+  if (ir && grade !== 'unclear') {
+    if (IR_GATE_MODE === 'enforce') {
+      const capByReturn: EntryGrade =
+        ir.value < ir.threshold - 1.5 ? 'expensive' : ir.value < ir.threshold ? 'fair' : 'cheap';
+      const ORDER: EntryGrade[] = ['cheap', 'fair', 'expensive'];
+      if (ORDER.indexOf(grade) < ORDER.indexOf(capByReturn)) {
+        notes.push(
+          `分位读「${ENTRY_LABEL[grade]}」，但${ir.note}，只支持「${ENTRY_LABEL[capByReturn]}」——取更保守的那个`
+        );
+        grade = capByReturn;
+      }
+    } else if (ir.verdict === 'fail') {
+      notes.push(
+        `⚠ 隐含回报未达门槛：${ir.note}。分位读「${ENTRY_LABEL[grade]}」指的是历史区间位置，` +
+          `不代表按此价买入的长期回报达标——两者是不同的问题。` +
+          `当前为提示模式（advisory），未据此压档；若改为 enforce，本档位会被下调。`
+      );
+    } else {
+      notes.push(`隐含回报校验通过：${ir.note}`);
+    }
+  }
+
   const basis = `${v.basis} ${v.value.toFixed(0)}`;
   /* unclear 时不要把「分位 X，但 PB 分位与 PE 分位差 Y 点」拼两遍——
      用户扫标题只看前半句，重复的数值会让真正的理由被挤到视线外。 */
@@ -1888,7 +2026,7 @@ export function entryAssessment(idx: EtfIndex | undefined): EntryAssessment {
     ? `${blocks[0]}——不给方向`
     : `${basis}，${grade === 'cheap' ? '偏便宜' : grade === 'fair' ? '中性' : '偏贵'}`;
 
-  return { grade, kind: v.kind, percentile: v, reliability: rel, blocks, notes, cycle: cg, headline };
+  return { grade, kind: v.kind, percentile: v, reliability: rel, blocks, notes, cycle: cg, ir, headline };
 }
 
 export function costStateOf(e: Etf): CostState {
@@ -1912,9 +2050,9 @@ const ACTION_MATRIX: Record<ToolGrade, Record<EntryGrade, EtfAction>> = {
   lagging: { cheap: 'switch', fair: 'skip', expensive: 'skip', unclear: 'skip' },
 };
 
-export function etfVerdict(e: Etf, idx: EtfIndex | undefined, peers?: Etf[], refDate?: string): EtfVerdict {
+export function etfVerdict(e: Etf, idx: EtfIndex | undefined, peers?: Etf[], refDate?: string, rf?: number | null): EtfVerdict {
   const tool = toolAssessment(e, peers, refDate);
-  const entry = entryAssessment(idx);
+  const entry = entryAssessment(idx, rf);
   const cost = costStateOf(e);
 
   let action: EtfAction;
@@ -1972,11 +2110,11 @@ export function etfVerdict(e: Etf, idx: EtfIndex | undefined, peers?: Etf[], ref
 }
 
 /** 汇总：给页面一个分布，用于判断规则有没有区分度——单一状态占比过高就是没区分度 */
-export function etfScorecard(list: Etf[], indices: EtfIndex[], refDate?: string) {
+export function etfScorecard(list: Etf[], indices: EtfIndex[], refDate?: string, rf?: number | null) {
   const count: Record<EtfAction, number> = { buy: 0, switch: 0, wait: 0, skip: 0, avoid: 0, probe: 0 };
   const byAction: Record<EtfAction, Etf[]> = { buy: [], switch: [], wait: [], skip: [], avoid: [], probe: [] };
   for (const e of list) {
-    const v = etfVerdict(e, indices.find((i) => i.id === e.indexId), list, refDate);
+    const v = etfVerdict(e, indices.find((i) => i.id === e.indexId), list, refDate, rf);
     count[v.action] += 1;
     byAction[v.action].push(e);
   }
@@ -1984,16 +2122,16 @@ export function etfScorecard(list: Etf[], indices: EtfIndex[], refDate?: string)
 }
 
 /** 按指数分组：入场分是共享的，一组只该出现一次 */
-export function groupByIndex(list: Etf[], indices: EtfIndex[], refDate?: string) {
+export function groupByIndex(list: Etf[], indices: EtfIndex[], refDate?: string, rf?: number | null) {
   return indices
     .map((idx) => {
       const members = list.filter((e) => e.indexId === idx.id);
       if (members.length === 0) return null;
-      const entry = entryAssessment(idx);
+      const entry = entryAssessment(idx, rf);
       const ranked = toolRanking(members[0], members, refDate).map((e, i) => ({
         etf: e,
         rank: i + 1,
-        verdict: etfVerdict(e, idx, list, refDate),
+        verdict: etfVerdict(e, idx, list, refDate, rf),
       }));
       return { idx, entry, rows: ranked };
     })

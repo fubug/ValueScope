@@ -7,9 +7,17 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "node --no-warnings --experimental-strip-types scripts/validate.mjs"
+    "check": "node --no-warnings --experimental-strip-types scripts/validate.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --no-warnings --experimental-strip-types scripts/test-rules.mjs",
+    "quotes:etf": "node scripts/update-etf-quotes.mjs",
+    "quotes:stock": "node scripts/update-stock-quotes.mjs",
+    "verify": "npm run typecheck && npm run test && npm run check && npm run build"
   },
   "dependencies": {
     "astro": "^5.6.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }

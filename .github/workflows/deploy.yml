@@ -28,6 +28,13 @@ jobs:
       - name: Install
         run: npm ci
 
+      # 类型检查排最前：类型错误会让后面的测试与校验给出误导性结果
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test rules
+        run: npm test
+
       - name: Validate data
         run: npm run check
 

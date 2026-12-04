@@ -40,8 +40,9 @@ const { e } = Astro.props as { e: Etf };
 const idx: EtfIndex | undefined = data.indices.find((i) => i.id === e.indexId);
 const base = import.meta.env.BASE_URL.replace(/^\/$/, '').replace(/\/$/, '');
 const snapshot = data.meta.snapshot;
+const rf = data.meta.riskFree?.value ?? null;
 
-const v = etfVerdict(e, idx, data.etfs, snapshot);
+const v = etfVerdict(e, idx, data.etfs, snapshot, rf);
 const tool = v.tool;
 const entry = v.entry;
 const feeYears = premiumInFeeYears(e);
@@ -57,7 +58,7 @@ const peers = data.etfs.filter((p) => p.indexId === e.indexId);
 const ranked = toolRanking(e, peers, snapshot).map((p, i) => ({
   etf: p,
   rank: i + 1,
-  verdict: etfVerdict(p, idx, data.etfs, snapshot),
+  verdict: etfVerdict(p, idx, data.etfs, snapshot, rf),
 }));
 
 const ENTRY_TONE: Record<EntryGrade, string> = {
@@ -236,6 +237,31 @@ const pctColor = (x: number) =>
               ? `达到 ${entry.cycle.normalized.threshold}% 门槛`
               : `低于 ${entry.cycle.normalized.threshold}% 门槛——分位说便宜也不成便宜`}
             。{entry.cycle.normalized.note}
+          </div>
+        </div>
+      )}
+      {entry.ir && (
+        <div
+          class="small"
+          style={`margin:8px 0 0;padding:10px 12px;border-radius:6px;line-height:1.8;background:${
+            entry.ir.verdict === 'fail' ? 'rgba(255,91,91,.06)' : 'rgba(255,255,255,.02)'
+          };border-left:2px solid ${entry.ir.verdict === 'fail' ? 'var(--expensive)' : 'var(--cheap)'}`}
+        >
+          <div>
+            <span class="dim">隐含回报校验 · </span>
+            PB {entry.ir.pb.toFixed(2)} × ROE {entry.ir.roeUsed.toFixed(1)}%
+            <span class="dim">（{entry.ir.roeSource}）</span>
+            <span class="mono" style="margin-left:6px">→ {entry.ir.value.toFixed(1)}%</span>
+          </div>
+          <div class="dim" style="margin-top:3px">
+            {entry.ir.verdict === 'pass'
+              ? `达到 ${entry.ir.threshold}% 门槛。`
+              : `低于 ${entry.ir.threshold}% 门槛——分位说便宜，指的是历史区间位置；隐含回报说的是按此价买入的长期回报，两者不是同一件事。`}
+            {entry.ir.rf != null && entry.ir.threshold !== 8 && (
+              <span>
+                门槛按无风险利率 {entry.ir.rf}% 落在低利率档，取 {entry.ir.threshold}% 而非固定 8%——否则在 1.6% 的利率下等于要求 6.4pct 的股权风险溢价。
+              </span>
+            )}
           </div>
         </div>
       )}

@@ -240,11 +240,12 @@ async function main() {
     return;
   }
 
+  // meta.snapshot 与条目内的 priceDate 同步，避免「元数据停在旧日期、内容已是今天」
+  if (data.meta) data.meta.snapshot = SNAPSHOT;
   fs.writeFileSync(ETF_PATH, JSON.stringify(data, null, 2));
   console.log(`\n✓ 已写入 ${path.relative(ROOT, ETF_PATH)}`);
   console.log('下一步：node --no-warnings --experimental-strip-types scripts/validate.mjs');
 }
-
 main().catch((e) => {
   console.error('✗ 脚本异常：', e.message);
   process.exit(1);

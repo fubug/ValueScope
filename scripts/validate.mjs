@@ -53,6 +53,9 @@ const errors = [];
 const warnings = [];
 
 const STALE_DAYS = 45;
+/** 价格新鲜度阈值（天）：比市场快照严得多——价格是每日更新的，停 5 天就意味着推送断了。
+ *  取 5 而非 2，是为了跨一个长假（春节/国庆休市）也不误报。 */
+const PRICE_STALE_DAYS = 5;
 const today = new Date();
 const daysSince = (iso) => Math.floor((today - new Date(iso)) / 86400000);
 
@@ -212,6 +215,21 @@ for (const s of stocks.stocks ?? []) {
   if (!s.fairValue?.method) errors.push(`${tag} 缺少 fairValue.method，合理价值必须说明怎么算的`);
   if (s.sample) warnings.push(`${tag} 仍是示例数据，正式使用前替换`);
 
+  /* --- 价格新鲜度：数据停了没人发现，是面板最危险的失效方式 ---
+     页面上「数据截至」徽章靠 priceDate 判断是否陈旧，但 CI 此前不检查，
+     推送可以带着两周前的价格通过校验。阈值取 5 天：跨一个长假（春节/国庆）也不误报。 */
+  const pd = s.priceDate || s.priceAsOf;
+  if (!pd) {
+    errors.push(`${tag} 缺 priceDate/priceAsOf——无法判断价格是否过期`);
+  } else {
+    const age = daysSince(pd);
+    if (age > PRICE_STALE_DAYS) {
+      warnings.push(
+        `${tag} 价格已 ${age} 天未更新（${pd}，阈值 ${PRICE_STALE_DAYS} 天）——面板显示的是旧价格`
+      );
+    }
+  }
+
   /* --- 三层过滤器的必填项：缺一个就等于漏掉一次评估 --- */
   if (!CERTAINTIES.includes(s.certainty)) {
     errors.push(`${tag} certainty 必须是 high/medium/low —— 它决定要求折价，进而决定买入价`);
@@ -306,6 +324,27 @@ if ((stocks.stocks ?? []).length === 0) warnings.push('个股列表为空，页�
 
 /* ---------- ETF ---------- */
 const etfs = read('data/etfs.json');
+
+/* ---------- meta.snapshot 与条目日期一致性 ----------
+   元数据停在旧日期、内容却已是今天，会让「数据截至」读数与真实新鲜度脱节。
+   更新脚本已改为同步 meta.snapshot，这条守卫防的是有人绕过脚本手改 JSON。 */
+const newestOf = (arr, keys) => {
+  const ds = arr.flatMap((x) => keys.map((k) => x[k])).filter(Boolean).sort();
+  return ds.length ? ds[ds.length - 1] : null;
+};
+for (const [name, file, arr, keys] of [
+  ['stocks', stocks, stocks.stocks ?? [], ['priceDate', 'priceAsOf']],
+  ['etfs', etfs, etfs.etfs ?? [], ['priceDate', 'priceAsOf']],
+]) {
+  const snap = file.meta?.snapshot;
+  const newest = newestOf(arr, keys);
+  if (snap && newest && snap !== newest) {
+    warnings.push(
+      `${name}.json meta.snapshot=${snap} 但条目最新日期=${newest}——元数据滞后，页面「数据截至」读数会失真`
+    );
+  }
+}
+
 {
   const ETF_TYPES = ['QDII-LOF', 'QDII-ETF', 'ETF', 'LOF'];
   /* 按「动作」计数而不是按「状态」：状态只有一个词，动作才有下一步。
@@ -499,6 +538,25 @@ const etfs = read('data/etfs.json');
     const tag = `etf[${e.code ?? '?'}]`;
     if (!e.code) errors.push(`${tag} 缺少 code`);
     if (!ETF_TYPES.includes(e.type)) errors.push(`${tag} type 非法：${e.type}`);
+
+    /* 价格新鲜度：与个股同一条规则。2026-12-03 之前 nav 与 price 日期错配
+       曾制造出 28 条假溢价错误，这里顺带把「日期不同步」也拦住。 */
+    const pd = e.priceDate || e.priceAsOf;
+    if (!pd) {
+      errors.push(`${tag} 缺 priceDate/priceAsOf——无法判断价格是否过期`);
+    } else {
+      const age = daysSince(pd);
+      if (age > PRICE_STALE_DAYS) {
+        warnings.push(
+          `${tag} 价格已 ${age} 天未更新（${pd}，阈值 ${PRICE_STALE_DAYS} 天）——面板显示的是旧价格`
+        );
+      }
+      if (e.nav != null && e.navAsOf && e.navAsOf !== pd) {
+        warnings.push(
+          `${tag} 价格日期 ${pd} 与净值日期 ${e.navAsOf} 不同步——price/nav 算出的溢价含跨日波动，不可当套利成本`
+        );
+      }
+    }
     if (!indexIds.has(e.indexId)) errors.push(`${tag} indexId="${e.indexId}" 在 indices 里不存在`);
     if (!SUBS.includes(e.subscription)) errors.push(`${tag} subscription 非法：${e.subscription}`);
     if (!e.subscriptionNote || e.subscriptionNote.length < 10) {
@@ -533,7 +591,7 @@ const etfs = read('data/etfs.json');
 
     // 派生结果与其内部一致性
     const idx = (etfs.indices ?? []).find((i) => i.id === e.indexId);
-    const v = etfVerdict(e, idx, etfs.etfs, etfs.meta?.snapshot);
+    const v = etfVerdict(e, idx, etfs.etfs, etfs.meta?.snapshot, etfs.meta?.riskFree?.value ?? null);
     if (!(v.action in etfTally)) {
       errors.push(`${tag} 派生动作异常：${v.action}`);
     }
@@ -631,7 +689,7 @@ const etfs = read('data/etfs.json');
      直接冲突。这条是那次追问留下的哨兵。 */
   for (const i of etfs.indices ?? []) {
     const d = metricDivergence(i);
-    const ea = entryAssessment(i);
+    const ea = entryAssessment(i, etfs.meta?.riskFree?.value ?? null);
     if (d && d.explainedByRoe === null && ea.grade === 'cheap') {
       errors.push(
         `index[${i.id}] PE 分位 ${d.pePct} 与 PB 分位 ${d.pbPct} 差 ${d.gap.toFixed(0)} 点且无法归因，却判「便宜」——背离未解释不得给方向`
@@ -689,7 +747,7 @@ const etfs = read('data/etfs.json');
     }
 
     // 4. 周期顶/底 + 分位给出方向时必须被判 unclear —— 这是 cycleGuard 的核心承诺
-    const e = entryAssessment(i);
+    const e = entryAssessment(i, etfs.meta?.riskFree?.value ?? null);
     const cg = cycleGuard(i);
     if (cg.kind && e.grade !== 'unclear') {
       errors.push(

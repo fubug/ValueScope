@@ -1,6 +1,6 @@
 {
   "meta": {
-    "snapshot": "2026-11-20",
+    "snapshot": "2026-12-04",
     "note": "十四只均为完整深度调研，无示例数据：贵州茅台（600519）、东鹏饮料（605499）、美的集团（000333）、中国平安（601318）、宁德时代（300750）、宇通客车（600066）、安琪酵母（600298）、招商银行（600036）、伊利股份（600887，11-16 新增）、爱尔眼科（300015，11-16 新增）、腾讯控股（00700.HK，11-18 新增，首只港股）、羚锐制药（600285，11-19 新增）、东阿阿胶（000423，11-19 新增）、中国神华（601088，11-22 新增）。数据截至 2026 年三季报与 2026-11-17 收盘（全部 10 只按当日收盘价重算 PE/PB/股息率）。排序规则：状态 → 安全边际。",
     "riskFree": {
       "value": 1.6,
@@ -14,11 +14,11 @@
       "name": "贵州茅台",
       "exchange": "SH",
       "sector": "食品饮料",
-      "price": 1506.4,
+      "price": 1512.3,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 22.61,
-        "pb": 6.85,
+        "peTtm": 23.01,
+        "pb": 6.97,
         "dividendYield": 3.5
       },
       "fairValue": {
@@ -199,11 +199,11 @@
       "name": "东鹏饮料",
       "exchange": "SH",
       "sector": "食品饮料",
-      "price": 108.72,
+      "price": 109.53,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 17.37,
-        "pb": 4.49,
+        "peTtm": 16.76,
+        "pb": 4.33,
         "dividendYield": 4.35
       },
       "fairValue": {
@@ -417,11 +417,11 @@
       "name": "美的集团",
       "exchange": "SZ",
       "sector": "家用电器",
-      "price": 92.24,
+      "price": 93.28,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 15.25,
-        "pb": 3.24,
+        "peTtm": 15,
+        "pb": 3.25,
         "dividendYield": 4.54
       },
       "fairValue": {
@@ -643,11 +643,11 @@
       "name": "中国平安",
       "exchange": "SH",
       "sector": "保险",
-      "price": 54.82,
+      "price": 54.99,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 9.88,
-        "pb": 0.96,
+        "peTtm": 10.1,
+        "pb": 0.95,
         "dividendYield": 4.93
       },
       "fairValue": {
@@ -874,8 +874,8 @@
       "price": 31.46,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 13.33,
-        "pb": 5.09,
+        "peTtm": 12.79,
+        "pb": 4.88,
         "dividendYield": 6.09
       },
       "fairValue": {
@@ -1116,11 +1116,11 @@
       "name": "宁德时代",
       "exchange": "SZ",
       "sector": "电池 / 锂电",
-      "price": 207.35,
+      "price": 205.43,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 11.21,
-        "pb": 2.49,
+        "peTtm": 10.84,
+        "pb": 2.46,
         "dividendYield": 3.97
       },
       "fairValue": {
@@ -1484,11 +1484,11 @@
       "name": "安琪酵母",
       "exchange": "SH",
       "sector": "食品饮料",
-      "price": 36.17,
+      "price": 36.28,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 20.81,
-        "pb": 2.6,
+        "peTtm": 19.69,
+        "pb": 2.46,
         "dividendYield": 1.44
       },
       "fairValue": {
@@ -1526,11 +1526,11 @@
       "name": "招商银行",
       "exchange": "SH",
       "sector": "银行",
-      "price": 41.8,
+      "price": 42.02,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 7.2,
-        "pb": 0.94,
+        "peTtm": 6.93,
+        "pb": 0.9,
         "dividendYield": 4.59
       },
       "fairValue": {
@@ -1567,11 +1567,11 @@
       "name": "伊利股份",
       "exchange": "SH",
       "sector": "食品饮料",
-      "price": 33.23,
+      "price": 33.4,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 21.22,
-        "pb": 3.71,
+        "peTtm": 21.25,
+        "pb": 3.72,
         "dividendYield": 4.14
       },
       "fairValue": {
@@ -1609,11 +1609,11 @@
       "name": "爱尔眼科",
       "exchange": "SZ",
       "sector": "医药生物",
-      "price": 8.53,
+      "price": 8.54,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 34.28,
-        "pb": 3.73,
+        "peTtm": 32.71,
+        "pb": 3.55,
         "dividendYield": 2.02
       },
       "fairValue": {
@@ -1651,10 +1651,10 @@
       "name": "腾讯控股",
       "exchange": "HK",
       "sector": "互联网科技",
-      "price": 339.8,
+      "price": 336.2,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 12.56,
+        "peTtm": 12.28,
         "pb": 2.41,
         "dividendYield": 1.55
       },
@@ -1694,11 +1694,11 @@
       "name": "羚锐制药",
       "exchange": "SH",
       "sector": "医药生物",
-      "price": 24.18,
+      "price": 24.6,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 16.45,
-        "pb": 3.94,
+        "peTtm": 16.86,
+        "pb": 4.03,
         "dividendYield": 4.53
       },
       "fairValue": {
@@ -1736,11 +1736,11 @@
       "name": "东阿阿胶",
       "exchange": "SZ",
       "sector": "医药生物",
-      "price": 51.88,
+      "price": 52.47,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 18.61,
-        "pb": 3.41,
+        "peTtm": 18.71,
+        "pb": 3.44,
         "dividendYield": 5.4
       },
       "fairValue": {
@@ -1778,11 +1778,11 @@
       "name": "中国神华",
       "exchange": "SH",
       "sector": "煤炭/能源",
-      "price": 49.23,
+      "price": 49.58,
       "priceAsOf": "2026-12-04",
       "valuation": {
-        "peTtm": 20.71,
-        "pb": 2.54,
+        "peTtm": 19.9,
+        "pb": 2.44,
         "dividendYield": 3.87
       },
       "fairValue": {
