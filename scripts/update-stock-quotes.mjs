@@ -43,11 +43,14 @@ const num = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** 名称归一化：容忍「港股通/港股」「ETF/LOF」这类简称简写差异，但不放真串码 */
-const normName = (s) =>
-  (s || '')
-    .replace(/\s+/g, '')
-    .replace(/ETF|LOF|通|基金|指数|证券|投资|开放式|交易型/g, '');
+/**
+ * 名称归一化：剥除权除息日的前缀标记，容忍腾讯简称截断，但不放真串码。
+ * 腾讯在除权除息日会给简称挂前缀：XD（除息）/XR（除权）/DR（除权除息）/N（新股首日），
+ * 且简称常被截断（如「伊利股份」→「XD伊利股」），故剥前缀后做双向包含比对。
+ * 注意：个股侧不能像 ETF 侧那样删「证券」「通」等虚词——否则「招商银行」与「招商证券」
+ * 会互相包含，真串码就被放行了。
+ */
+const normName = (s) => (s || '').replace(/\s+/g, '').replace(/^(XD|XR|DR|N)\s*/i, '');
 
 async function fetchTencent(stocks) {
   const query = stocks.map((s) => s.prefix + s.ticker).join(',');
